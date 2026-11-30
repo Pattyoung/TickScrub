@@ -1,6 +1,8 @@
 import csv
-from io import StringIO
+from io import BytesIO, StringIO
+import struct
 from uuid import uuid4
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi.testclient import TestClient
 import pytest
@@ -65,8 +67,7 @@ def test_clean_ticks_and_download(client, tmp_path):
 
 
 def test_clean_ticks_preview_is_limited_to_latest_100(client):
-    rows = [f"1704067200,1,2"]
-    rows.extend(f"{1704067200 + index * 60},1,2" for index in range(1, 102))
+    rows = [f"{1704067200 + index * 60},1,2" for index in range(102)]
     content = ("time,bid,ask\n" + "\n".join(rows)).encode()
     response = client.post("/api/clean-ticks", files={"file": ("quotes.csv", content, "text/csv")})
 
@@ -110,6 +111,21 @@ def test_malformed_upload_is_400_and_removed(client, tmp_path, endpoint, filenam
 
     assert response.status_code == 400
     assert detail in response.json()["detail"]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_corrupt_zip_member_is_400_and_removed(client, tmp_path):
+    archive = BytesIO()
+    with ZipFile(archive, "w", compression=ZIP_DEFLATED) as zipped:
+        zipped.writestr("quotes.csv", "time,bid,ask\n1704067200,1,2\n")
+    content = bytearray(archive.getvalue())
+    filename_size, extra_size = struct.unpack_from("<HH", content, 26)
+    content[30 + filename_size + extra_size] = 7  # Reserved DEFLATE block type.
+
+    response = client.post("/api/clean-ticks", files={"file": ("quotes.zip", bytes(content))})
+
+    assert response.status_code == 400
+    assert "Could not read the tick archive" in response.json()["detail"]
     assert list(tmp_path.iterdir()) == []
 
 

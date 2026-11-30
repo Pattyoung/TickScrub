@@ -1,6 +1,7 @@
 """Local FastAPI dashboard for TickScrub."""
 
 from contextlib import contextmanager
+from lzma import LZMAError
 from math import isfinite
 from numbers import Integral, Real
 from pathlib import Path
@@ -8,6 +9,7 @@ from shutil import copyfileobj
 import tempfile
 from uuid import UUID, uuid4
 from zipfile import BadZipFile
+from zlib import error as ZlibError
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
@@ -82,7 +84,9 @@ def clean_ticks(
                     timezone_offset_hours=timezone_offset_hours,
                     gap_threshold_seconds=gap_threshold_seconds,
                 )
-            except (BadZipFile, RuntimeError, NotImplementedError, EOFError) as exc:
+            except (BadZipFile, RuntimeError, EOFError, OSError, LZMAError, ZlibError) as exc:
+                if path.suffix != ".zip":
+                    raise
                 raise ValueError(f"Could not read the tick archive: {exc}") from exc
         if ticks.empty:
             raise ValueError("No valid ticks were found in the uploaded file.")
