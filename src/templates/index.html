@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TickScrub</title>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d1218;
+      --surface: #141c25;
+      --input: #10171f;
+      --line: #2a3745;
+      --text: #ecf2f7;
+      --muted: #a8b6c5;
+      --accent: #63e6bd;
+      --accent-ink: #09271e;
+      --danger: #ffc1bc;
+      font: 15px/1.5 system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    [hidden] { display: none !important; }
+    .wrap { width: min(1120px, calc(100% - 40px)); margin-inline: auto; }
+    header { border-bottom: 1px solid var(--line); background: var(--surface); }
+    .brand { display: flex; align-items: center; gap: 12px; padding: 22px 0; }
+    .mark {
+      width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+      background: var(--accent); color: var(--accent-ink); font-size: 20px; font-weight: 900;
+    }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 1.4rem; letter-spacing: -.045em; }
+    h2 { font-size: clamp(1.45rem, 4vw, 2.1rem); line-height: 1.2; letter-spacing: -.04em; }
+    h3 { font-size: 1rem; }
+    main { padding-block: 26px 48px; }
+    .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
+    button, input, select { font: inherit; }
+    button, .download { cursor: pointer; }
+    .tab {
+      text-align: left; color: var(--muted); background: transparent; padding: 11px 15px;
+      border: 0; border-bottom: 2px solid transparent; font-weight: 650;
+    }
+    .tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+    .panel { display: grid; gap: 20px; }
+    .panel-intro { display: grid; gap: 6px; }
+    .muted { color: var(--muted); }
+    .surface { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 20px; }
+    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); gap: 14px; }
+    .file-field { display: grid; gap: 6px; margin-bottom: 16px; }
+    label { display: grid; gap: 6px; font-weight: 600; }
+    input, select {
+      width: 100%; padding: 9px 10px; background: var(--input); color: var(--text);
+      border: 1px solid var(--line); border-radius: 7px;
+    }
+    input[type="file"] { border-style: dashed; }
+    input::file-selector-button {
+      border: 0; padding: 6px 10px; border-radius: 5px; margin-right: 10px;
+      background: var(--line); color: var(--text); cursor: pointer;
+    }
+    input[type="checkbox"] { width: auto; accent-color: var(--accent); }
+    .check { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-weight: 500; }
+    small { display: block; margin-top: 6px; color: var(--muted); }
+    .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+    .primary, .download {
+      display: inline-block; border: 1px solid var(--accent); border-radius: 7px;
+      padding: 9px 14px; font-weight: 700; text-decoration: none;
+    }
+    .primary { background: var(--accent); color: var(--accent-ink); }
+    .primary:disabled { opacity: .62; cursor: progress; }
+    .download { color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .error { border: 1px solid #954b49; background: #341c20; color: var(--danger); border-radius: 8px; padding: 12px 16px; }
+    .results { display: grid; gap: 16px; }
+    .section-title { margin-bottom: 10px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 10px; margin: 0; }
+    .card { border: 1px solid var(--line); border-radius: 8px; background: var(--input); padding: 10px 12px; }
+    .card dt { color: var(--muted); font-size: .82rem; }
+    .card dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; font-size: 1.13rem; font-weight: 700; overflow-wrap: anywhere; }
+    .scroll { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    th { color: var(--muted); font-size: .83rem; font-weight: 650; }
+    tr:last-child td { border-bottom: 0; }
+    .chart { height: clamp(245px, 43vw, 380px); position: relative; }
+    @media (max-width: 520px) {
+      .wrap { width: calc(100% - 28px); }
+      .surface { padding: 14px; }
+      .tab { padding-inline: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap brand"><span class="mark" aria-hidden="true">↗</span><h1>TickScrub</h1></div>
+  </header>
+  <main class="wrap">
+    <div class="tabs" role="tablist" aria-label="Inspection tools">
+      <button class="tab" type="button" role="tab" id="ticks-tab" aria-selected="true" aria-controls="ticks-panel">Tick Cleaner &amp; OHLCV Resampler</button>
+      <button class="tab" type="button" role="tab" id="backtest-tab" aria-selected="false" aria-controls="backtest-panel" tabindex="-1">Backtest Inspector</button>
+    </div>
+
+    <section class="panel" id="ticks-panel" role="tabpanel" aria-labelledby="ticks-tab">
+      <div class="panel-intro">
+        <h2>Tick Cleaner &amp; OHLCV Resampler</h2>
+        <p class="muted">Clean quotes, inspect time gaps, and aggregate ticks into UTC bars.</p>
+      </div>
+      <form id="ticks-form" class="surface">
+        <label class="file-field">Tick data file
+          <input type="file" name="file" accept=".csv,.tsv,.txt,.zip" required>
+        </label>
+        <div class="fields">
+          <label>UTC offset (hours)
+            <input type="number" name="timezone_offset_hours" value="0" step="any" required>
+          </label>
+          <label>Gap threshold (seconds)
+            <input type="number" name="gap_threshold_seconds" value="300" min="0" step="1" required>
+          </label>
+          <label>Timeframe
+            <select name="timeframe">
+              <option>M1</option><option>M5</option><option>M15</option><option>M30</option>
+              <option>H1</option><option>H4</option><option>D1</option>
+            </select>
+          </label>
+          <label>Price source
+            <select name="price_source"><option value="mid">Mid</option><option value="bid">Bid</option><option value="ask">Ask</option></select>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" name="drop_empty_bars" checked> Drop empty bars</label>
+        <div class="actions">
+          <button class="primary" type="submit">Clean &amp; resample</button>
+          <a id="download" class="download" hidden>Download cleaned CSV</a>
+          <span class="muted" role="status"></span>
+        </div>
+      </form>
+      <div id="ticks-error" class="error" role="alert" hidden></div>
+      <div id="ticks-results" class="results" hidden>
+        <section class="surface"><h3 class="section-title">Tick audit</h3><dl id="tick-cards" class="cards"></dl></section>
+        <section class="surface"><h3 class="section-title">OHLCV audit</h3><dl id="bar-cards" class="cards"></dl></section>
+        <section class="surface">
+          <h3 class="section-title">Largest unexpected gaps</h3>
+          <div id="gaps-table" class="scroll"></div>
+        </section>
+        <section class="surface">
+          <h3 class="section-title">OHLCV preview · latest 100 bars</h3>
+          <div id="bars-table" class="scroll"></div>
+        </section>
+      </div>
+    </section>
+
+    <section class="panel" id="backtest-panel" role="tabpanel" aria-labelledby="backtest-tab" hidden>
+      <div class="panel-intro">
+        <h2>Backtest Inspector</h2>
+        <p class="muted">Inspect trade performance, equity, and drawdown from a trade log or HTML report.</p>
+      </div>
+      <form id="backtest-form" class="surface">
+        <label class="file-field">Backtest report or trade log
+          <input type="file" name="file" accept=".csv,.tsv,.txt,.html,.htm" required>
+        </label>
+        <div class="fields">
+          <label>Initial balance
+            <input type="number" name="initial_balance" value="10000" step="any" required>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" name="include_commission_and_swap"> Include commission and swap</label>
+        <small>Enable this when reported profit excludes these amounts.</small>
+        <div class="actions">
+          <button class="primary" type="submit">Analyze backtest</button>
+          <span class="muted" role="status"></span>
+        </div>
+      </form>
+      <div id="backtest-error" class="error" role="alert" hidden></div>
+      <div id="backtest-results" class="results" hidden>
+        <section class="surface"><h3 class="section-title">Performance metrics</h3><dl id="backtest-cards" class="cards"></dl></section>
+        <section class="surface">
+          <h3 class="section-title">Equity and drawdown</h3>
+          <div class="chart" id="chart-container"><canvas id="equity-chart" role="img" aria-label="Equity and drawdown by trade"></canvas></div>
+          <p id="chart-message" class="muted" hidden>Chart unavailable. Check the Chart.js connection and reload the page.</p>
+        </section>
+        <section class="surface" id="side-section" hidden>
+          <h3 class="section-title">Trade direction</h3><div class="scroll" id="side-table"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    for (const [index, tab] of tabs.entries()) {
+      tab.addEventListener("click", () => {
+        for (const item of tabs) {
+          const active = item === tab;
+          item.setAttribute("aria-selected", String(active));
+          item.tabIndex = active ? 0 : -1;
+          byId(item.getAttribute("aria-controls")).hidden = !active;
+        }
+      });
+      tab.addEventListener("keydown", event => {
+        const targets = {ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: tabs.length - 1};
+        if (!Object.hasOwn(targets, event.key)) return;
+        event.preventDefault();
+        tabs[targets[event.key]].click();
+        tabs[targets[event.key]].focus();
+      });
+    }
+
+    const numberFormat = new Intl.NumberFormat(undefined, {maximumSignificantDigits: 12});
+    const format = value => value == null ? "—" : typeof value === "number" ? numberFormat.format(value) : value;
+    function renderCards(id, data, fields) {
+      const list = byId(id);
+      list.replaceChildren();
+      for (const [key, label] of fields) {
+        const card = document.createElement("div");
+        card.className = "card";
+        const name = document.createElement("dt");
+        name.textContent = label;
+        const value = document.createElement("dd");
+        value.textContent = format(data[key]);
+        card.append(name, value);
+        list.append(card);
+      }
+    }
+
+    function renderTable(id, rows, fields, emptyMessage) {
+      const container = byId(id);
+      container.replaceChildren();
+      if (!rows.length) {
+        container.textContent = emptyMessage;
+        return;
+      }
+      const table = document.createElement("table");
+      table.setAttribute("aria-labelledby", container.previousElementSibling.id ||= id + "-title");
+      const header = table.createTHead().insertRow();
+      for (const [, label] of fields) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        cell.textContent = label;
+        header.append(cell);
+      }
+      const body = table.createTBody();
+      for (const record of rows) {
+        const row = body.insertRow();
+        for (const [field] of fields) row.insertCell().textContent = format(record[field]);
+      }
+      container.append(table);
+    }
+
+    function showTicks(data) {
+      renderCards("tick-cards", data.tick_audit, [
+        ["raw_rows", "Uploaded rows"], ["clean_rows", "Clean ticks"], ["dropped_invalid_rows", "Invalid rows"],
+        ["dropped_duplicate_rows", "Duplicates"], ["unexpected_gaps_count", "Unexpected gaps"],
+        ["start_time", "First tick (UTC)"], ["end_time", "Last tick (UTC)"],
+        ["min_spread", "Min spread"], ["max_spread", "Max spread"], ["mean_spread", "Mean spread"],
+      ]);
+      renderCards("bar-cards", data.ohlcv_audit, [
+        ["timeframe", "Timeframe"], ["bar_count", "Bars"], ["total_ticks_represented", "Ticks represented"],
+        ["avg_ticks_per_bar", "Ticks per bar"], ["avg_spread", "Mean spread"],
+        ["invalid_ohlc_count", "Invalid OHLC bars"], ["zero_or_negative_price_count", "Nonpositive price bars"],
+      ]);
+      renderTable("gaps-table", data.tick_audit.largest_gaps, [
+        ["start", "Start (UTC)"], ["end", "End (UTC)"], ["duration_seconds", "Duration (s)"],
+      ], "No unexpected gaps.");
+      const fields = [
+        ["timestamp", "Time (UTC)"], ["open", "Open"], ["high", "High"], ["low", "Low"], ["close", "Close"],
+        ["tick_count", "Ticks"], ["avg_spread", "Avg. spread"],
+      ];
+      if (data.ohlcv_preview.some(bar => Object.hasOwn(bar, "volume"))) fields.push(["volume", "Volume"]);
+      renderTable("bars-table", data.ohlcv_preview, fields, "No bars to preview.");
+      const download = byId("download");
+      download.href = data.download_url;
+      download.hidden = false;
+    }
+
+    let equityChart;
+    function showBacktest(data) {
+      renderCards("backtest-cards", data.metrics, [
+        ["initial_balance", "Initial balance"], ["final_balance", "Final balance"],
+        ["net_profit", "Net profit"], ["gross_profit", "Gross profit"], ["gross_loss", "Gross loss"],
+        ["total_trades", "Trades"], ["winning_trades", "Wins"], ["losing_trades", "Losses"],
+        ["breakeven_trades", "Breakeven"], ["win_rate_pct", "Win rate (%)"],
+        ["profit_factor", "Profit factor"], ["average_win", "Average win"], ["average_loss", "Average loss"],
+        ["payoff_ratio", "Payoff ratio"], ["expectancy", "Expectancy per trade"],
+        ["max_drawdown", "Max drawdown"], ["max_drawdown_pct", "Max drawdown (%)"], ["sharpe_ratio", "Sharpe ratio"],
+      ]);
+      const sides = Object.entries(data.side_breakdown ?? {}).map(([side, metrics]) => ({side, ...metrics}));
+      byId("side-section").hidden = !sides.length;
+      renderTable("side-table", sides, [["side", "Side"], ["trade_count", "Trades"], ["net_profit", "Net profit"]], "");
+
+      equityChart?.destroy();
+      const chartAvailable = typeof Chart === "function";
+      byId("chart-message").hidden = chartAvailable;
+      byId("chart-container").hidden = !chartAvailable;
+      if (!chartAvailable) return;
+      const curve = data.equity_curve;
+      equityChart = new Chart(byId("equity-chart"), {
+        type: "line",
+        data: {
+          labels: curve.map(point => point.trade_index),
+          datasets: [
+            {label: "Equity", data: curve.map(point => point.equity), borderColor: "#63e6bd", yAxisID: "equity"},
+            {label: "Drawdown (%)", data: curve.map(point => point.drawdown_pct), borderColor: "#f0ae78", yAxisID: "drawdown"},
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          color: "#a8b6c5",
+          elements: {point: {radius: curve.length === 1 ? 3 : 0, hoverRadius: 4}, line: {borderWidth: 2}},
+          interaction: {mode: "index", intersect: false},
+          scales: {
+            x: {title: {display: true, text: "Trade"}, grid: {color: "#2a3745"}},
+            equity: {position: "left", grid: {color: "#2a3745"}},
+            drawdown: {position: "right", beginAtZero: true, grid: {drawOnChartArea: false}},
+          },
+          plugins: {tooltip: {callbacks: {
+            title: ([item]) => {
+              const point = curve[item.dataIndex];
+              return point.timestamp ? "Trade " + point.trade_index + " · " + point.timestamp : "Trade " + point.trade_index;
+            },
+          }}},
+        },
+      });
+    }
+
+    function connectForm(name, endpoint, checkbox, render) {
+      const form = byId(name + "-form");
+      const results = byId(name + "-results");
+      const error = byId(name + "-error");
+      const button = form.querySelector('button[type="submit"]');
+      const status = form.querySelector('[role="status"]');
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const payload = new FormData(form);
+        payload.set(checkbox, String(form.elements[checkbox].checked));
+        button.disabled = true;
+        error.hidden = true;
+        results.hidden = true;
+        if (name === "ticks") byId("download").hidden = true;
+        status.textContent = "Processing…";
+        try {
+          const response = await fetch(endpoint, {method: "POST", body: payload});
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            const detail = Array.isArray(data.detail) ? data.detail.map(item => item.msg).join(" ") : data.detail;
+            throw new Error(detail || "Request failed (" + response.status + ").");
+          }
+          results.hidden = false;
+          render(data);
+          status.textContent = "Complete.";
+        } catch (failure) {
+          results.hidden = true;
+          error.textContent = failure.message || "The request could not be completed.";
+          error.hidden = false;
+          status.textContent = "";
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+
+    connectForm("ticks", "/api/clean-ticks", "drop_empty_bars", showTicks);
+    connectForm("backtest", "/api/analyze-backtest", "include_commission_and_swap", showBacktest);
+  </script>
+</body>
+</html>
